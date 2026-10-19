@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import Builder from "@/Builder";
+import { ModeGrid, Tile } from "@/TileView";
+import { GRIDS, MODES, rotationFor, toRows } from "@/tiles";
 import "./App.scss";
 
 // A quarter circle in one corner, so each rotation reads differently
@@ -12,41 +16,22 @@ const SAMPLE_IMAGE =
       "</svg>"
   );
 
-// Mode 1 is the image as dropped; each later mode turns it another 90°
-const MODES = [1, 2, 3, 4];
+const SAVED_KEY = "photo-tile:saved-4x4";
 
-function rotationFor(mode) {
-  return (mode - 1) * 90;
-}
-
-function permutations(items) {
-  if (items.length <= 1) return [items];
-  return items.flatMap((item, i) =>
-    permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [
-      item,
-      ...rest,
-    ])
-  );
-}
-
-// All 24 ways to place the four modes in a 2x2 grid, each mode once
-const GRIDS = permutations(MODES);
-
-function Tile({ src, mode }) {
-  return (
-    <div
-      className="tile"
-      style={{
-        backgroundImage: `url("${src}")`,
-        transform: `rotate(${rotationFor(mode)}deg)`,
-      }}
-    />
-  );
+function loadSavedTiles() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVED_KEY));
+    if (Array.isArray(saved)) return saved;
+  } catch {
+    // Start with no saved tiles
+  }
+  return [];
 }
 
 function App() {
   const [image, setImage] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [savedTiles, setSavedTiles] = useState(loadSavedTiles);
   const inputRef = useRef(null);
   const src = image?.url ?? SAMPLE_IMAGE;
 
@@ -55,6 +40,14 @@ function App() {
       if (image) URL.revokeObjectURL(image.url);
     };
   }, [image]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SAVED_KEY, JSON.stringify(savedTiles));
+    } catch {
+      // Saved tiles still work for this visit
+    }
+  }, [savedTiles]);
 
   function loadFile(file) {
     if (!file || !file.type.startsWith("image/")) return;
@@ -73,7 +66,7 @@ function App() {
         <header className="source__header">
           <h1 className="source__title">Photo Tile</h1>
           <p className="source__subtitle">
-            Every arrangement of four rotations in a 2×2 grid.
+            One image, four rotations, tiled up from 1×1 to 16×16.
           </p>
         </header>
 
@@ -124,23 +117,55 @@ function App() {
         )}
       </aside>
 
-      <section className="sheet">
-        <ol className="sheet__grids">
-          {GRIDS.map((grid, i) => (
-            <li key={grid.join("")} className="sheet__item">
-              <div className="grid">
-                {grid.map((mode, cell) => (
-                  <Tile key={cell} src={src} mode={mode} />
-                ))}
-              </div>
-              <span className="sheet__label">
-                {i + 1}
-                <span className="sheet__code">{grid.join("")}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <Tabs defaultValue="2x2" className="workspace">
+        <TabsList className="workspace__tabs">
+          <TabsTrigger value="2x2">2×2 · all 24</TabsTrigger>
+          <TabsTrigger value="4x4">4×4 builder</TabsTrigger>
+          <TabsTrigger value="16x16">16×16 builder</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="2x2" className="sheet">
+          <ol className="sheet__grids">
+            {GRIDS.map((grid, i) => (
+              <li key={grid.join("")} className="sheet__item">
+                <ModeGrid src={src} modes={toRows(grid, 2)} />
+                <span className="sheet__label">
+                  {i + 1}
+                  <span className="sheet__code">{grid.join("")}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </TabsContent>
+
+        <TabsContent value="4x4">
+          <Builder
+            size={4}
+            src={src}
+            onSaveTile={(modes) =>
+              setSavedTiles((tiles) => [
+                ...tiles,
+                {
+                  id: `4-${Date.now()}`,
+                  label: `Saved ${tiles.length + 1}`,
+                  modes,
+                },
+              ])
+            }
+          />
+        </TabsContent>
+
+        <TabsContent value="16x16">
+          <Builder
+            size={16}
+            src={src}
+            savedTiles={savedTiles}
+            onRemoveTile={(tile) =>
+              setSavedTiles((tiles) => tiles.filter((t) => t.id !== tile.id))
+            }
+          />
+        </TabsContent>
+      </Tabs>
     </main>
   );
 }
