@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Builder from "@/Builder";
 import { ModeGrid, Tile } from "@/TileView";
+import { mirrorGrid } from "@/mirror";
 import { GRIDS, MODES, rotationFor, toRows } from "@/tiles";
 import "./App.scss";
 
@@ -32,6 +33,7 @@ function App() {
   const [image, setImage] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
   const [savedTiles, setSavedTiles] = useState(loadSavedTiles);
+  const [isMirrored, setIsMirrored] = useState(false);
   const inputRef = useRef(null);
   const src = image?.url ?? SAMPLE_IMAGE;
 
@@ -125,10 +127,31 @@ function App() {
         </TabsList>
 
         <TabsContent value="2x2" className="sheet">
+          <div className="sheet__view" role="group" aria-label="Grid size">
+            <Button
+              size="sm"
+              variant={isMirrored ? "outline" : "default"}
+              aria-pressed={!isMirrored}
+              onClick={() => setIsMirrored(false)}
+            >
+              2×2
+            </Button>
+            <Button
+              size="sm"
+              variant={isMirrored ? "default" : "outline"}
+              aria-pressed={isMirrored}
+              onClick={() => setIsMirrored(true)}
+            >
+              Mirrored 4×4
+            </Button>
+          </div>
           <ol className="sheet__grids">
             {GRIDS.map((grid, i) => (
               <li key={grid.join("")} className="sheet__item">
-                <ModeGrid src={src} modes={toRows(grid, 2)} />
+                <ModeGrid
+                  src={src}
+                  modes={isMirrored ? mirrorGrid(grid) : toRows(grid, 2)}
+                />
                 <span className="sheet__label">
                   {i + 1}
                   <span className="sheet__code">{grid.join("")}</span>

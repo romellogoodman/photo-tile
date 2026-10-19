@@ -118,6 +118,12 @@ body {
 }
 
 .sheet {
+  &__view {
+    display: flex;
+    gap: var(--spacing-unit);
+    margin-bottom: var(--spacing-3x);
+  }
+
   &__grids {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
