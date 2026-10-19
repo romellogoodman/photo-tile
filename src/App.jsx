@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import Builder from "@/Builder";
+import ExportButton from "@/ExportButton";
 import { ModeGrid, Tile } from "@/TileView";
 import { mirrorGrid } from "@/mirror";
 import { GRIDS, MODES, rotationFor, toRows } from "@/tiles";
@@ -144,6 +145,22 @@ function App() {
             >
               Mirrored 4×4
             </Button>
+            <ExportButton
+              size="sm"
+              options={{
+                src,
+                grids: isMirrored ? GRIDS.map(mirrorGrid) : GRIDS,
+                labels: GRIDS.map((grid, i) => ({
+                  number: String(i + 1),
+                  code: grid.join(""),
+                })),
+                filename: isMirrored
+                  ? "photo-tile-mirrored.png"
+                  : "photo-tile-sheet.png",
+              }}
+            >
+              Export sheet as PNG
+            </ExportButton>
           </div>
           <ol className="sheet__grids">
             {GRIDS.map((grid, i) => (

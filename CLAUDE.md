@@ -19,6 +19,8 @@ then build 4×4 and 16×16 compositions out of smaller tiles.
 - `src/mirror.js` — LeWitt-style 2×2 → mirrored 4×4.
 - `src/TileView.jsx` — `Tile` (one rotated image cell) and `ModeGrid` (a tile).
 - `src/Builder.jsx` — the 4×4 / 16×16 canvas and tile palette.
+- `src/exportPng.js` — canvas drawing of any mode grid and PNG download;
+  `src/ExportButton.jsx` wraps it.
 - `src/App.jsx` — drop zone, tabs, the 2×2 sheet, saved-tile state.
 - `src/App.scss` — app styles; `src/index.css` — Tailwind + shadcn theme.
 - `src/components/ui/` — shadcn components (Base UI underneath); add more with

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import ExportButton from "@/ExportButton";
 import { ModeGrid } from "@/TileView";
 import {
   PAIR_TILES,
@@ -120,6 +121,16 @@ export default function Builder({
           <Button variant="outline" onClick={() => setGrid(filledTile(size))}>
             Clear
           </Button>
+          <ExportButton
+            options={{
+              src,
+              grids: [grid],
+              columns: 1,
+              gridSize: size * 100,
+              labels: [{ number: "", code: "" }],
+              filename: `photo-tile-${size}x${size}.png`,
+            }}
+          />
           {onSaveTile && (
             <Button onClick={() => onSaveTile(grid)}>Save as 4×4 tile</Button>
           )}
