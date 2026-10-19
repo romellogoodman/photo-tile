@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { mirrorGrid } from "./mirror";
 import "./App.scss";
 
 // A quarter circle in one corner, so each rotation reads differently
@@ -47,6 +48,7 @@ function Tile({ src, mode }) {
 function App() {
   const [image, setImage] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isMirrored, setIsMirrored] = useState(false);
   const inputRef = useRef(null);
   const src = image?.url ?? SAMPLE_IMAGE;
 
@@ -125,13 +127,33 @@ function App() {
       </aside>
 
       <section className="sheet">
+        <div className="sheet__view" role="group" aria-label="Grid size">
+          <Button
+            size="sm"
+            variant={isMirrored ? "outline" : "default"}
+            aria-pressed={!isMirrored}
+            onClick={() => setIsMirrored(false)}
+          >
+            2×2
+          </Button>
+          <Button
+            size="sm"
+            variant={isMirrored ? "default" : "outline"}
+            aria-pressed={isMirrored}
+            onClick={() => setIsMirrored(true)}
+          >
+            Mirrored 4×4
+          </Button>
+        </div>
         <ol className="sheet__grids">
           {GRIDS.map((grid, i) => (
             <li key={grid.join("")} className="sheet__item">
-              <div className="grid">
-                {grid.map((mode, cell) => (
-                  <Tile key={cell} src={src} mode={mode} />
-                ))}
+              <div className={`grid${isMirrored ? " grid--mirrored" : ""}`}>
+                {(isMirrored ? mirrorGrid(grid).flat() : grid).map(
+                  (mode, cell) => (
+                    <Tile key={cell} src={src} mode={mode} />
+                  )
+                )}
               </div>
               <span className="sheet__label">
                 {i + 1}

@@ -111,6 +111,13 @@ body {
 .sheet {
   padding: var(--spacing-3x);
 
+  &__view {
+    display: flex;
+    justify-content: center;
+    gap: var(--spacing-unit);
+    margin-bottom: var(--spacing-3x);
+  }
+
   &__grids {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
@@ -150,6 +157,10 @@ body {
   aspect-ratio: 1;
   outline: 1px solid var(--color-text);
   overflow: hidden;
+
+  &--mirrored {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
 
 .tile {
