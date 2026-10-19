@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { exportSheetPng } from "./exportPng";
 import "./App.scss";
 
 // A quarter circle in one corner, so each rotation reads differently
@@ -47,6 +48,7 @@ function Tile({ src, mode }) {
 function App() {
   const [image, setImage] = useState(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const inputRef = useRef(null);
   const src = image?.url ?? SAMPLE_IMAGE;
 
@@ -59,6 +61,17 @@ function App() {
   function loadFile(file) {
     if (!file || !file.type.startsWith("image/")) return;
     setImage({ url: URL.createObjectURL(file), name: file.name });
+  }
+
+  async function handleExport() {
+    setIsExporting(true);
+    try {
+      await exportSheetPng({ src, grids: GRIDS, columns: 6 });
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setIsExporting(false);
+    }
   }
 
   function handleDrop(event) {
@@ -116,6 +129,10 @@ function App() {
             </li>
           ))}
         </ol>
+
+        <Button onClick={handleExport} disabled={isExporting}>
+          {isExporting ? "Exporting…" : "Export sheet as PNG"}
+        </Button>
 
         {image && (
           <Button variant="outline" onClick={() => setImage(null)}>
