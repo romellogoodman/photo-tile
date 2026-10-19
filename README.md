@@ -1,6 +1,6 @@
-# Prototype Boilerplate
+# Photo Tile
 
-A minimal React boilerplate for rapid prototyping with Claude Code.
+Explore one image's four rotations as tiles: all 24 2×2 permutations, a LeWitt-style mirrored view, and 4×4 / 16×16 builders.
 
 React 19 + Vite + SCSS with BEM conventions.
 

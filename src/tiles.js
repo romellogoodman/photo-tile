@@ -25,10 +25,6 @@ export function toRows(flat, size) {
   );
 }
 
-export function codeFor(modes) {
-  return modes.map((row) => row.join("")).join("/");
-}
-
 export const SINGLE_TILES = MODES.map((mode) => ({
   id: `1-${mode}`,
   modes: [[mode]],
