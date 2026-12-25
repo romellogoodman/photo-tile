@@ -33,3 +33,12 @@ dist-ssr
 
 # Helper worktrees
 .claude/worktrees
+
+# Video maker and what it makes
+video
+exports
+
+# Local agent state
+.orcc
+.tether
+.vercel
