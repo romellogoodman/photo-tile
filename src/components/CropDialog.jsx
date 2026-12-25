@@ -63,7 +63,13 @@ function Preview({ photo, crop, code }) {
 }
 
 // Works on a copy of the crop; nothing changes until Done
-export default function CropDialog({ photo, initial, onDone, onClose }) {
+export default function CropDialog({
+  photo,
+  initial,
+  onDone,
+  onExport,
+  onClose,
+}) {
   const [crop, setCrop] = useState(() => clampCrop(photo, initial));
   const [frame, setFrame] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -201,6 +207,7 @@ export default function CropDialog({ photo, initial, onDone, onClose }) {
             Reset
           </Button>
           <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={() => onExport(crop)}>Export crop</Button>
           <Button primary onClick={() => onDone(crop)}>
             Done
           </Button>

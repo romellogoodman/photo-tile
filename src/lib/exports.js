@@ -1,6 +1,6 @@
 import { EMPTY_BOOK, pagesFrom } from "@/lib/book";
 import { buildPdf } from "@/lib/pdf";
-import { toBlob } from "@/lib/photo";
+import { cropSquare, releaseSquare, toBlob } from "@/lib/photo";
 import { isFlipped, rotationFor, sizeOf } from "@/lib/tiles";
 import { createZip } from "@/lib/zip";
 
@@ -58,6 +58,14 @@ function tileBlob(photo, code, side, format) {
 }
 
 const sizeName = (code) => `${sizeOf(code)}x${sizeOf(code)}`;
+
+// The square itself, at every pixel the crop has
+export async function exportCrop(photo, crop) {
+  const square = await cropSquare(photo, crop);
+  releaseSquare(square);
+  const name = photo.file.name.replace(/\.[^.]+$/, "");
+  download(await toBlob(square.canvas, "image/png"), `${name}-crop.png`);
+}
 
 export async function exportTile(photo, code) {
   const blob = await tileBlob(

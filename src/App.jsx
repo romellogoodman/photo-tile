@@ -29,6 +29,7 @@ import {
 import {
   LIMITS,
   exportBook,
+  exportCrop,
   exportSheetPdf,
   exportSheetPng,
   exportTile,
@@ -383,6 +384,16 @@ function App() {
                   Remove
                 </button>
               </div>
+            )}
+            {!photo.isSample && (
+              <Button
+                disabled={!photo.square || busy !== null}
+                onClick={() =>
+                  run("crop", () => exportCrop(photo.current, photo.crop))
+                }
+              >
+                Export crop
+              </Button>
             )}
           </Section>
 
@@ -874,6 +885,9 @@ function App() {
             photo.setCrop(crop);
             setIsCropping(false);
           }}
+          onExport={(crop) =>
+            run("crop", () => exportCrop(photo.current, crop))
+          }
           onClose={() => setIsCropping(false)}
         />
       )}

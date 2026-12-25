@@ -508,7 +508,7 @@ ol {
     gap: 6px;
     margin-top: auto;
 
-    .sidebar__button--primary {
+    .sidebar__button:nth-child(n + 3) {
       grid-column: span 2;
     }
   }
