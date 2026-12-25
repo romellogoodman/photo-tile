@@ -1,212 +1,855 @@
-import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import Builder from "@/Builder";
-import ExportButton from "@/ExportButton";
-import { ModeGrid, Tile } from "@/TileView";
-import { mirrorGrid } from "@/mirror";
-import { GRIDS, MODES, rotationFor, toRows } from "@/tiles";
+import { useCallback, useEffect, useRef, useState } from "react";
+import BookView from "@/components/BookView";
+import Builder from "@/components/Builder";
+import Column from "@/components/Column";
+import PicksPanel from "@/components/PicksPanel";
+import TileView from "@/components/TileView";
+import {
+  Button,
+  Choice,
+  Section,
+  Select,
+  Slider,
+  Toggle,
+} from "@/components/controls";
+import {
+  FORMATS,
+  LAYOUTS,
+  PAPERS,
+  codeIn,
+  emptySlot,
+  moveItem,
+  newPage,
+  pagesFrom,
+  setSlot,
+  swapSlots,
+  withLayout,
+} from "@/lib/book";
+import {
+  LIMITS,
+  exportBook,
+  exportSheetPdf,
+  exportSheetPng,
+  exportTile,
+  exportZip,
+} from "@/lib/exports";
+import { countTiles, listTiles } from "@/lib/sets";
+import {
+  filledTile,
+  randomGrid,
+  rotateTile,
+  sizeOf,
+  toCode,
+  toModes,
+} from "@/lib/tiles";
+import { useDoc } from "@/lib/useDoc";
+import { usePhoto } from "@/lib/usePhoto";
+import { useSetting } from "@/lib/useSetting";
 import "./App.scss";
 
-// A quarter circle in one corner, so each rotation reads differently
-const SAMPLE_IMAGE =
-  "data:image/svg+xml," +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
-      '<rect width="100" height="100" fill="#f4f1ea"/>' +
-      '<path d="M0 0 H100 A100 100 0 0 1 0 100 Z" fill="#1c1c1c"/>' +
-      "</svg>"
-  );
+const VIEWS = [
+  ["grids", "Grids"],
+  ["build", "Build"],
+  ["book", "Book"],
+];
+const BUILD_SIZES = [4, 6, 8, 12, 16];
+const LAYOUT_NAMES = {
+  full: "Full",
+  ...Object.fromEntries(LAYOUTS.slice(1).map((l) => [l, l.replace("x", "×")])),
+};
+const layoutOptions = LAYOUTS.map((l) => [l, LAYOUT_NAMES[l]]);
 
-const SAVED_KEY = "photo-tile:saved-4x4";
-
-function loadSavedTiles() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(SAVED_KEY));
-    if (Array.isArray(saved)) return saved;
-  } catch {
-    // Start with no saved tiles
-  }
-  return [];
-}
+const blank = (size) => toCode(filledTile(size));
+const isOneOf = (values) => (value) => values.includes(value);
+const isBoolean = (value) => typeof value === "boolean";
+const inches = (value) => `${value.toFixed(2)} in`;
 
 function App() {
-  const [image, setImage] = useState(null);
-  const [isDragging, setIsDragging] = useState(false);
-  const [savedTiles, setSavedTiles] = useState(loadSavedTiles);
-  const [isMirrored, setIsMirrored] = useState(false);
-  const inputRef = useRef(null);
-  const src = image?.url ?? SAMPLE_IMAGE;
+  const [notice, setNotice] = useState(null);
+  const photo = usePhoto(setNotice);
+  const { doc, commit, undo, redo, canUndo, canRedo } = useDoc();
+  const { picks, book, builds } = doc;
 
-  useEffect(() => {
-    return () => {
-      if (image) URL.revokeObjectURL(image.url);
-    };
-  }, [image]);
+  const [view, setView] = useSetting(
+    "view",
+    "grids",
+    isOneOf(VIEWS.map(([v]) => v))
+  );
+  const [maxSize, setMaxSize] = useSetting(
+    "max-size",
+    3,
+    isOneOf([1, 2, 3, 4])
+  );
+  const [set, setSet] = useSetting(
+    "set",
+    "balanced",
+    isOneOf(["balanced", "every"])
+  );
+  const [flips, setFlips] = useSetting("flips", false, isBoolean);
+  const [perRow, setPerRow] = useSetting("per-row", 2, isOneOf([1, 2, 3, 4]));
+  const [target, setTarget] = useState("all");
+  const [format, setFormat] = useState("jpeg");
+  const [side, setSide] = useState(1200);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(SAVED_KEY, JSON.stringify(savedTiles));
-    } catch {
-      // Saved tiles still work for this visit
+  const [buildSize, setBuildSize] = useSetting(
+    "build-size",
+    4,
+    isOneOf(BUILD_SIZES)
+  );
+  const [brush, setBrush] = useState("1234");
+
+  const [selected, setSelected] = useState(null);
+  const [pageWidth, setPageWidth] = useSetting(
+    "page-width",
+    300,
+    Number.isFinite
+  );
+
+  const [busy, setBusy] = useState(null);
+  const [isDropping, setIsDropping] = useState(false);
+  const fileInput = useRef(null);
+  const src = photo.square?.urls ?? null;
+
+  // ---- picks and book ----
+
+  const setPicks = (update) =>
+    commit((d) => ({ ...d, picks: update(d.picks) }));
+  const setBook = (patch, key) =>
+    commit((d) => ({ ...d, book: { ...d.book, ...patch } }), key);
+  const setPages = useCallback(
+    (update) =>
+      commit((d) => ({
+        ...d,
+        book: { ...d.book, pages: update(d.book.pages) },
+      })),
+    [commit]
+  );
+
+  const togglePick = (code) =>
+    setPicks((list) =>
+      list.includes(code) ? list.filter((c) => c !== code) : [...list, code]
+    );
+  const addPicks = (codes) =>
+    setPicks((list) => [...new Set([...list, ...codes])]);
+
+  // Dropped on the picks: reorder a pick, or add a tile from elsewhere
+  function dropOnPicks(data, before) {
+    setPicks((list) => {
+      const from = list.indexOf(data.code);
+      if (from >= 0) return moveItem(list, from, before);
+      return [...list.slice(0, before), data.code, ...list.slice(before)];
+    });
+  }
+
+  const selectedIndex = book.pages.findIndex((p) => p.id === selected?.page);
+  const selectedPage = book.pages[selectedIndex];
+  const selectedCode =
+    selected && selected.slot !== null ? codeIn(book.pages, selected) : null;
+
+  // A clicked pick goes to the selected place, else the next empty one
+  function placeInBook(code) {
+    const place =
+      selectedPage && selected.slot !== null
+        ? selected
+        : emptySlot(book.pages, selected?.page);
+    if (!place) {
+      const page = newPage(book.layout, [code]);
+      setPages((pages) => [...pages, page]);
+      setSelected({ page: page.id, slot: null });
+      return;
     }
-  }, [savedTiles]);
-
-  function loadFile(file) {
-    if (!file || !file.type.startsWith("image/")) return;
-    setImage({ url: URL.createObjectURL(file), name: file.name });
+    const pages = setSlot(book.pages, place.page, place.slot, code);
+    setPages(() => pages);
+    setSelected(emptySlot(pages, place.page) ?? { ...place, slot: null });
   }
 
-  function handleDrop(event) {
-    event.preventDefault();
-    setIsDragging(false);
-    loadFile(event.dataTransfer.files[0]);
+  function addPage(codes = []) {
+    const page = newPage(book.layout, codes);
+    setPages((pages) => [...pages, page]);
+    setSelected({ page: page.id, slot: codes.length ? null : 0 });
   }
+
+  function movePage(from, to) {
+    setPages((pages) => moveItem(pages, from, from < to ? to + 1 : to));
+  }
+
+  const bookActions = {
+    select: setSelected,
+    addPage: () => addPage(),
+    dropOnNewPage: (data) => addPage([data.code]),
+    dropPage: movePage,
+    dropTile: (data, place) => {
+      setPages((pages) =>
+        data.place
+          ? swapSlots(pages, data.place, place)
+          : setSlot(pages, place.page, place.slot, data.code)
+      );
+      setSelected(place);
+    },
+  };
+
+  function fillBook() {
+    setPages(() => pagesFrom(picks, book.layout));
+    setSelected(null);
+  }
+
+  // ---- building ----
+
+  const buildCode = builds[buildSize] ?? blank(buildSize);
+  const canPaint = (code) =>
+    sizeOf(code) < buildSize && buildSize % sizeOf(code) === 0;
+  const activeBrush = canPaint(brush) ? brush : "1";
+  const brushSize = sizeOf(activeBrush);
+  const setBuild = (update, key) =>
+    commit((d) => {
+      const current = d.builds[buildSize] ?? blank(buildSize);
+      const next = update(current);
+      if (next === current) return d;
+      return { ...d, builds: { ...d.builds, [buildSize]: next } };
+    }, key);
+  const brushQueries = [
+    { size: 1, set: "balanced", flips },
+    { size: 2, set: "balanced", flips: false },
+  ];
+
+  function randomize() {
+    const known = brushQueries.find((q) => q.size === brushSize);
+    const options = known
+      ? listTiles(known)
+      : picks.filter((code) => sizeOf(code) === brushSize);
+    setBuild(() =>
+      toCode(randomGrid(buildSize, options.length ? options : [activeBrush]))
+    );
+  }
+
+  // ---- exporting ----
+
+  const sizes = [1, 2, 3, 4].slice(0, maxSize);
+  const queries = sizes.map((size) => ({ size, set, flips }));
+  const activeTarget =
+    target === "picks" || target === "all" || Number(target) <= maxSize
+      ? target
+      : "all";
+  const targetQueries = queries.filter(
+    (q) => activeTarget === "all" || String(q.size) === activeTarget
+  );
+  const exportCount =
+    activeTarget === "picks"
+      ? picks.length
+      : targetQueries.reduce((sum, q) => sum + countTiles(q), 0);
+  const exportCodes = () =>
+    activeTarget === "picks" ? picks : targetQueries.flatMap(listTiles);
+  const cannotExport = (limit) =>
+    !photo.square || busy !== null || !exportCount || exportCount > limit;
+
+  async function run(name, job) {
+    setBusy(name);
+    setNotice(null);
+    try {
+      await job(photo.square.canvas);
+    } catch (error) {
+      setNotice(`That export didn't work. ${error.message}`);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // ---- window ----
+
+  useEffect(() => {
+    function onKeyDown(event) {
+      if (event.target.closest("input:not([type=range]), select")) return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+      } else if (event.key === "Escape") {
+        setSelected(null);
+      } else if (
+        (event.key === "Backspace" || event.key === "Delete") &&
+        view === "book" &&
+        selected &&
+        selected.slot !== null
+      ) {
+        event.preventDefault();
+        setPages((pages) => setSlot(pages, selected.page, selected.slot, null));
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undo, redo, view, selected, setPages]);
+
+  const hasFiles = (event) => event.dataTransfer.types.includes("Files");
+
+  const panelProps = {
+    grids: {
+      hint: picks.length
+        ? "Drag to put them in order. They fill the book in this order."
+        : "Click a grid to pick it.",
+    },
+    build: {
+      hint: "Click one to paint with it, if it fits the canvas.",
+      useLabel: "Paint with",
+      canUse: canPaint,
+      activeCode: activeBrush,
+      onUse: setBrush,
+    },
+    book: {
+      hint: "Click one to place it, or drag it onto a page.",
+      useLabel: "Place",
+      onUse: placeInBook,
+    },
+  }[view];
 
   return (
-    <main className="app">
-      <aside className="source">
-        <header className="source__header">
-          <h1 className="source__title">Photo Tile</h1>
-          <p className="source__subtitle">
-            One image, four rotations, tiled up from 1×1 to 16×16.
-          </p>
-        </header>
+    <div
+      className="editor"
+      onDragOver={(event) => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        setIsDropping(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setIsDropping(false);
+        }
+      }}
+      onDrop={(event) => {
+        if (!hasFiles(event)) return;
+        event.preventDefault();
+        setIsDropping(false);
+        photo.choose(event.dataTransfer.files[0]);
+      }}
+    >
+      <aside className="sidebar">
+        <div className="sidebar__scroll">
+          <h1 className="sidebar__title">Photo Tile</h1>
+          <Choice
+            label="View"
+            options={VIEWS}
+            value={view}
+            onChange={setView}
+          />
 
-        <button
-          type="button"
-          className={`dropzone${isDragging ? " dropzone--active" : ""}`}
-          onClick={() => inputRef.current.click()}
-          onDragOver={(event) => {
-            event.preventDefault();
-            setIsDragging(true);
-          }}
-          onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
-        >
-          <img className="dropzone__image" src={src} alt="" />
-          <span className="dropzone__hint">
-            {image ? image.name : "Drop an image here, or click to choose"}
-          </span>
-        </button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          hidden
-          onChange={(event) => {
-            loadFile(event.target.files[0]);
-            event.target.value = "";
-          }}
-        />
-
-        <ol className="modes">
-          {MODES.map((mode) => (
-            <li key={mode} className="modes__item">
-              <div className="modes__tile">
-                <Tile src={src} mode={mode} />
-              </div>
-              <span className="modes__label">
-                {mode} · {rotationFor(mode)}°
+          <Section label="Photo">
+            <button
+              type="button"
+              className={`photo${view === "grids" ? "" : " photo--small"}`}
+              onClick={() => fileInput.current.click()}
+            >
+              {src && <img className="photo__image" src={src.large} alt="" />}
+              <span className="photo__hint">
+                {photo.isSample ? "Drop a photo, or click" : photo.name}
               </span>
-            </li>
-          ))}
-        </ol>
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(event) => {
+                if (event.target.files[0]) photo.choose(event.target.files[0]);
+                event.target.value = "";
+              }}
+            />
+            {photo.square && !photo.square.isSquare && (
+              <Slider
+                label="Crop"
+                min={0}
+                max={1}
+                step={0.01}
+                value={photo.position}
+                onChange={photo.setPosition}
+                format={(v) => `${Math.round(v * 100)}%`}
+              />
+            )}
+            {!photo.isSample && (
+              <button type="button" className="text-btn" onClick={photo.reset}>
+                Remove photo
+              </button>
+            )}
+          </Section>
 
-        {image && (
-          <Button variant="outline" onClick={() => setImage(null)}>
-            Use sample image
-          </Button>
-        )}
+          {view === "grids" && (
+            <>
+              <Section label="Grids up to">
+                <Choice
+                  label="Largest grid"
+                  options={[1, 2, 3, 4].map((n) => [n, `${n}×${n}`])}
+                  value={maxSize}
+                  onChange={setMaxSize}
+                />
+              </Section>
+              <Section label="Show">
+                <Choice
+                  label="Which grids"
+                  options={[
+                    ["balanced", "Balanced"],
+                    ["every", "Every one"],
+                  ]}
+                  value={set}
+                  onChange={setSet}
+                />
+                <p className="sidebar__note">
+                  {set === "balanced"
+                    ? "Each turn used evenly: once per 2×2, and once per row and column in a 3×3."
+                    : "Every possible arrangement, repeats included."}
+                </p>
+                <Toggle
+                  label="Mirror images too"
+                  checked={flips}
+                  onChange={setFlips}
+                />
+              </Section>
+              <Section label="Per row">
+                <Choice
+                  label="Grids per row"
+                  options={[1, 2, 3, 4].map((n) => [n, n])}
+                  value={perRow}
+                  onChange={setPerRow}
+                />
+              </Section>
+            </>
+          )}
+
+          {view === "build" && (
+            <>
+              <Section label="Canvas">
+                <Choice
+                  label="Canvas size"
+                  options={BUILD_SIZES.map((n) => [n, n])}
+                  value={buildSize}
+                  onChange={setBuildSize}
+                />
+                <div className="sidebar__pair">
+                  <Button onClick={randomize}>Randomize</Button>
+                  <Button onClick={() => setBuild(() => blank(buildSize))}>
+                    Clear
+                  </Button>
+                </div>
+              </Section>
+              <Section label="Brush" meta={`${brushSize}×${brushSize}`}>
+                <div className="brush">
+                  <div className="brush__preview">
+                    <TileView src={src} code={activeBrush} />
+                  </div>
+                  <Button
+                    onClick={() =>
+                      setBrush(toCode(rotateTile(toModes(activeBrush))))
+                    }
+                  >
+                    Turn 90°
+                  </Button>
+                </div>
+              </Section>
+              {brushQueries.map((query) => (
+                <Section key={query.size} label={`${query.size}×${query.size}`}>
+                  <div className="brushes">
+                    {listTiles(query).map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        aria-label={`Paint with ${code}`}
+                        aria-pressed={code === activeBrush}
+                        className={`brushes__tile${
+                          code === activeBrush ? " brushes__tile--active" : ""
+                        }`}
+                        onClick={() => setBrush(code)}
+                      >
+                        <TileView src={src} code={code} />
+                      </button>
+                    ))}
+                  </div>
+                </Section>
+              ))}
+            </>
+          )}
+
+          {view === "book" && (
+            <>
+              {selectedPage && (
+                <Section
+                  label={`Page ${selectedIndex + 1}`}
+                  meta={`of ${book.pages.length}`}
+                >
+                  <Choice
+                    label="Page layout"
+                    options={layoutOptions}
+                    value={selectedPage.layout}
+                    onChange={(layout) => {
+                      setPages((pages) =>
+                        pages.map((p) =>
+                          p.id === selectedPage.id ? withLayout(p, layout) : p
+                        )
+                      );
+                      setSelected({ page: selectedPage.id, slot: null });
+                    }}
+                  />
+                  <div className="sidebar__pair">
+                    <Button
+                      disabled={selectedIndex === 0}
+                      onClick={() => movePage(selectedIndex, selectedIndex - 1)}
+                    >
+                      ← Earlier
+                    </Button>
+                    <Button
+                      disabled={selectedIndex === book.pages.length - 1}
+                      onClick={() => movePage(selectedIndex, selectedIndex + 1)}
+                    >
+                      Later →
+                    </Button>
+                    <Button
+                      onClick={() =>
+                        setPages((pages) =>
+                          pages.toSpliced(
+                            selectedIndex + 1,
+                            0,
+                            newPage(selectedPage.layout, selectedPage.slots)
+                          )
+                        )
+                      }
+                    >
+                      Duplicate
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        setPages((pages) =>
+                          pages.filter((p) => p.id !== selectedPage.id)
+                        );
+                        setSelected(null);
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                  {selectedCode && (
+                    <div className="sidebar__pair">
+                      <Button
+                        onClick={() =>
+                          setPages((pages) =>
+                            setSlot(
+                              pages,
+                              selected.page,
+                              selected.slot,
+                              toCode(rotateTile(toModes(selectedCode)))
+                            )
+                          )
+                        }
+                      >
+                        Turn grid
+                      </Button>
+                      <Button
+                        onClick={() =>
+                          setPages((pages) =>
+                            setSlot(pages, selected.page, selected.slot, null)
+                          )
+                        }
+                      >
+                        Take off
+                      </Button>
+                    </div>
+                  )}
+                </Section>
+              )}
+
+              <Section label="New pages">
+                <Choice
+                  label="Layout for new pages"
+                  options={layoutOptions}
+                  value={book.layout}
+                  onChange={(layout) => setBook({ layout })}
+                />
+                <Button disabled={!picks.length} onClick={fillBook}>
+                  {book.pages.length ? "Refill from picks" : "Fill from picks"}
+                </Button>
+                <Button onClick={() => addPage()}>Add a page</Button>
+              </Section>
+
+              <Section label="Book">
+                <Select
+                  label="Size"
+                  options={Object.entries(FORMATS).map(([k, f]) => [
+                    k,
+                    f.label,
+                  ])}
+                  value={book.format}
+                  onChange={(value) => setBook({ format: value })}
+                />
+                <Slider
+                  label="Margin"
+                  min={0}
+                  max={2}
+                  step={0.05}
+                  value={book.margin}
+                  onChange={(margin) => setBook({ margin }, "margin")}
+                  format={inches}
+                />
+                <Slider
+                  label="Gap"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={book.gap}
+                  onChange={(gap) => setBook({ gap }, "gap")}
+                  format={inches}
+                />
+                <div className="papers" role="group" aria-label="Paper color">
+                  {PAPERS.map((paper, i) => (
+                    <button
+                      key={paper}
+                      type="button"
+                      aria-label={["White", "Cream", "Black"][i] + " paper"}
+                      aria-pressed={book.paper === paper}
+                      className={`papers__swatch${
+                        book.paper === paper ? " papers__swatch--active" : ""
+                      }`}
+                      style={{ background: paper }}
+                      onClick={() => setBook({ paper })}
+                    />
+                  ))}
+                </div>
+                <Toggle
+                  label="Grid codes under each"
+                  checked={book.captions}
+                  onChange={(captions) => setBook({ captions })}
+                />
+                <Toggle
+                  label="Page numbers"
+                  checked={book.numbers}
+                  onChange={(numbers) => setBook({ numbers })}
+                />
+              </Section>
+
+              <Section label="View">
+                <Slider
+                  label="Zoom"
+                  min={140}
+                  max={560}
+                  step={10}
+                  value={pageWidth}
+                  onChange={setPageWidth}
+                  format={(v) => `${Math.round((v / 300) * 100)}%`}
+                />
+              </Section>
+            </>
+          )}
+        </div>
+
+        <footer className="sidebar__footer">
+          {view === "grids" && (
+            <>
+              <Select
+                label="Export"
+                options={[
+                  ["all", "All columns"],
+                  ...sizes.map((n) => [String(n), `${n}×${n} only`]),
+                  ["picks", "My picks"],
+                ]}
+                value={activeTarget}
+                onChange={setTarget}
+              />
+              <div className="sidebar__fields">
+                <Select
+                  label="As"
+                  options={[
+                    ["jpeg", "JPG"],
+                    ["png", "PNG"],
+                  ]}
+                  value={format}
+                  onChange={setFormat}
+                />
+                <Select
+                  label="Px"
+                  options={[600, 1200, 2400].map((n) => [n, n])}
+                  value={side}
+                  onChange={(value) => setSide(Number(value))}
+                />
+              </div>
+              <Button
+                primary
+                disabled={cannotExport(LIMITS.zip)}
+                onClick={() =>
+                  run("zip", (canvas) =>
+                    exportZip(canvas, exportCodes(), {
+                      side,
+                      format,
+                      onProgress: (done) =>
+                        setBusy(`zip ${done} of ${exportCount}`),
+                    })
+                  )
+                }
+              >
+                {busy?.startsWith("zip ")
+                  ? busy.slice(4)
+                  : exportCount > LIMITS.zip
+                    ? "Images (.zip)"
+                    : `${exportCount} images (.zip)`}
+              </Button>
+              <div className="sidebar__pair">
+                <Button
+                  disabled={cannotExport(LIMITS.pdf)}
+                  onClick={() =>
+                    run("pdf", (canvas) =>
+                      exportSheetPdf(canvas, exportCodes())
+                    )
+                  }
+                >
+                  Sheet .pdf
+                </Button>
+                <Button
+                  disabled={cannotExport(LIMITS.png)}
+                  onClick={() =>
+                    run("png", (canvas) =>
+                      exportSheetPng(canvas, exportCodes())
+                    )
+                  }
+                >
+                  Sheet .png
+                </Button>
+              </div>
+              {exportCount > LIMITS.zip && (
+                <p className="sidebar__note">
+                  {exportCount.toLocaleString("en-US")} is too many for one
+                  file. Pick the ones you want and export My picks.
+                </p>
+              )}
+            </>
+          )}
+          {view === "build" && (
+            <>
+              <Button
+                primary
+                disabled={picks.includes(buildCode)}
+                onClick={() => addPicks([buildCode])}
+              >
+                {picks.includes(buildCode) ? "In picks" : "Add to picks"}
+              </Button>
+              <Button
+                disabled={!photo.square || busy !== null}
+                onClick={() =>
+                  run("tile", (canvas) => exportTile(canvas, buildCode))
+                }
+              >
+                Download .png
+              </Button>
+            </>
+          )}
+          {view === "book" && (
+            <Button
+              primary
+              disabled={!photo.square || busy !== null || !book.pages.length}
+              onClick={() => run("book", (canvas) => exportBook(canvas, book))}
+            >
+              {busy === "book" ? "Saving…" : "Save book (.pdf)"}
+            </Button>
+          )}
+          <div className="sidebar__history">
+            <button
+              type="button"
+              className="text-btn"
+              disabled={!canUndo}
+              onClick={undo}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="text-btn"
+              disabled={!canRedo}
+              onClick={redo}
+            >
+              Redo
+            </button>
+          </div>
+        </footer>
       </aside>
 
-      <Tabs defaultValue="2x2" className="workspace">
-        <TabsList className="workspace__tabs">
-          <TabsTrigger value="2x2">2×2 · all 24</TabsTrigger>
-          <TabsTrigger value="4x4">4×4 builder</TabsTrigger>
-          <TabsTrigger value="16x16">16×16 builder</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="2x2" className="sheet">
-          <div className="sheet__view" role="group" aria-label="Grid size">
-            <Button
-              size="sm"
-              variant={isMirrored ? "outline" : "default"}
-              aria-pressed={!isMirrored}
-              onClick={() => setIsMirrored(false)}
-            >
-              2×2
-            </Button>
-            <Button
-              size="sm"
-              variant={isMirrored ? "default" : "outline"}
-              aria-pressed={isMirrored}
-              onClick={() => setIsMirrored(true)}
-            >
-              Mirrored 4×4
-            </Button>
-            <ExportButton
-              size="sm"
-              options={{
-                src,
-                grids: isMirrored ? GRIDS.map(mirrorGrid) : GRIDS,
-                labels: GRIDS.map((grid, i) => ({
-                  number: String(i + 1),
-                  code: grid.join(""),
-                })),
-                filename: isMirrored
-                  ? "photo-tile-mirrored.png"
-                  : "photo-tile-sheet.png",
-              }}
-            >
-              Export sheet as PNG
-            </ExportButton>
-          </div>
-          <ol className="sheet__grids">
-            {GRIDS.map((grid, i) => (
-              <li key={grid.join("")} className="sheet__item">
-                <ModeGrid
-                  src={src}
-                  modes={isMirrored ? mirrorGrid(grid) : toRows(grid, 2)}
-                />
-                <span className="sheet__label">
-                  {i + 1}
-                  <span className="sheet__code">{grid.join("")}</span>
-                </span>
-              </li>
+      <main className="editor__main">
+        {view === "grids" && (
+          <div
+            className="columns"
+            style={{
+              gridTemplateColumns: `repeat(${maxSize}, minmax(0, 1fr))`,
+            }}
+          >
+            {queries.map((query) => (
+              <Column
+                key={`${query.size}-${set}-${flips}`}
+                query={query}
+                perRow={perRow}
+                src={src}
+                picked={new Set(picks)}
+                onToggle={togglePick}
+                onPickAll={addPicks}
+              />
             ))}
-          </ol>
-        </TabsContent>
-
-        <TabsContent value="4x4">
+          </div>
+        )}
+        {view === "build" && (
           <Builder
-            size={4}
+            code={buildCode}
+            brush={activeBrush}
             src={src}
-            onSaveTile={(modes) =>
-              setSavedTiles((tiles) => [
-                ...tiles,
-                {
-                  id: `4-${Date.now()}`,
-                  label: `Saved ${tiles.length + 1}`,
-                  modes,
-                },
-              ])
-            }
+            onChange={(update) => setBuild(update, "paint")}
           />
-        </TabsContent>
+        )}
+        {view === "book" &&
+          (book.pages.length ? (
+            <BookView
+              book={book}
+              src={src}
+              selected={selected}
+              width={pageWidth}
+              actions={bookActions}
+            />
+          ) : (
+            <div className="empty">
+              <h2 className="empty__title">No pages yet</h2>
+              {picks.length ? (
+                <>
+                  <p>
+                    Lay out your {picks.length} picks in order, then move things
+                    around.
+                  </p>
+                  <Button primary onClick={fillBook}>
+                    Fill from picks
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p>Pick some grids first, and they’ll fill the pages.</p>
+                  <Button primary onClick={() => setView("grids")}>
+                    Go to grids
+                  </Button>
+                </>
+              )}
+            </div>
+          ))}
+        {isDropping && <div className="editor__drop">Drop a photo</div>}
+        {notice && (
+          <div className="editor__notice" role="alert">
+            <span>{notice}</span>
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => setNotice(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </main>
 
-        <TabsContent value="16x16">
-          <Builder
-            size={16}
-            src={src}
-            savedTiles={savedTiles}
-            onRemoveTile={(tile) =>
-              setSavedTiles((tiles) => tiles.filter((t) => t.id !== tile.id))
-            }
-          />
-        </TabsContent>
-      </Tabs>
-    </main>
+      <PicksPanel
+        picks={picks}
+        src={src}
+        inBook={new Set(book.pages.flatMap((page) => page.slots))}
+        onRemove={togglePick}
+        onDropBefore={dropOnPicks}
+        onClear={() => setPicks(() => [])}
+        {...panelProps}
+      />
+    </div>
   );
 }
 

@@ -1,8 +1,12 @@
 # Photo Tile
 
-Explore one image's four rotations as tiles: all 24 2×2 permutations, a LeWitt-style mirrored view, and 4×4 / 16×16 builders.
+Drop a photo and see its square crop turned and tiled into 1×1, 2×2, 3×3 and 4×4 grids. Pick the ones you like, arrange them into a photo book, and export.
 
-React 19 + Vite. App styles are SCSS with BEM conventions; the UI components are shadcn (Base UI + Tailwind).
+- **Grids**: a column per grid size, balanced arrangements or every possible one. Export as images (.zip) or a contact sheet (.pdf, .png).
+- **Build**: paint a canvas up to 16×16 out of smaller grids.
+- **Book**: lay picks out on pages, drag to rearrange, save a print-size PDF.
+
+Everything stays in the browser. React 19 + Vite, SCSS with BEM.
 
 ## Quick Start
 
@@ -22,10 +26,6 @@ npm run format       # Format code with Prettier
 npm run preview      # Preview production build
 npm run clean        # Remove build artifacts
 ```
-
-## Environment Variables
-
-Copy `.env.example` to `.env.local` and configure as needed. All variables must be prefixed with `VITE_`.
 
 ## Project Guidelines
 
