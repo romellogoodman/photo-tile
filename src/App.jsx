@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import BookView from "@/components/BookView";
 import Builder from "@/components/Builder";
 import Column from "@/components/Column";
+import CropDialog from "@/components/CropDialog";
 import PicksPanel from "@/components/PicksPanel";
 import TileView from "@/components/TileView";
 import {
@@ -106,6 +107,7 @@ function App() {
   );
 
   const [busy, setBusy] = useState(null);
+  const [isCropping, setIsCropping] = useState(false);
   const [isDropping, setIsDropping] = useState(false);
   const fileInput = useRef(null);
   const src = photo.square?.urls ?? null;
@@ -258,6 +260,7 @@ function App() {
 
   useEffect(() => {
     function onKeyDown(event) {
+      if (document.querySelector("dialog[open]")) return;
       if (event.target.closest("input:not([type=range]), select")) return;
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
@@ -318,6 +321,7 @@ function App() {
         if (!hasFiles(event)) return;
         event.preventDefault();
         setIsDropping(false);
+        setIsCropping(false);
         photo.choose(event.dataTransfer.files[0]);
       }}
     >
@@ -335,7 +339,10 @@ function App() {
             <button
               type="button"
               className={`photo${view === "grids" ? "" : " photo--small"}`}
-              onClick={() => fileInput.current.click()}
+              aria-label={photo.isSample ? "Choose a photo" : "Edit crop"}
+              onClick={() =>
+                photo.isSample ? fileInput.current.click() : setIsCropping(true)
+              }
             >
               {src && <img className="photo__image" src={src.large} alt="" />}
               <span className="photo__hint">
@@ -352,21 +359,30 @@ function App() {
                 event.target.value = "";
               }}
             />
-            {photo.square && !photo.square.isSquare && (
-              <Slider
-                label="Crop"
-                min={0}
-                max={1}
-                step={0.01}
-                value={photo.position}
-                onChange={photo.setPosition}
-                format={(v) => `${Math.round(v * 100)}%`}
-              />
-            )}
             {!photo.isSample && (
-              <button type="button" className="text-btn" onClick={photo.reset}>
-                Remove photo
-              </button>
+              <div className="photo-actions">
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => setIsCropping(true)}
+                >
+                  Edit crop
+                </button>
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={() => fileInput.current.click()}
+                >
+                  Replace
+                </button>
+                <button
+                  type="button"
+                  className="text-btn"
+                  onClick={photo.reset}
+                >
+                  Remove
+                </button>
+              </div>
             )}
           </Section>
 
@@ -849,6 +865,18 @@ function App() {
         onClear={() => setPicks(() => [])}
         {...panelProps}
       />
+
+      {isCropping && photo.current && (
+        <CropDialog
+          photo={photo.current}
+          initial={photo.crop}
+          onDone={(crop) => {
+            photo.setCrop(crop);
+            setIsCropping(false);
+          }}
+          onClose={() => setIsCropping(false)}
+        />
+      )}
     </div>
   );
 }

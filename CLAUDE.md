@@ -15,15 +15,17 @@ Began after Sol LeWitt's _Set II 1234_.
   without checking `countTiles` first.
 - `doc` (`useDoc`) holds picks, book and built canvases, and is what undo
   covers. Change it with `commit(updater, key)`; a key makes a drag one step.
+- A **crop** (`src/lib/crop.js`) is a center, zoom and angle on the photo.
+  `CropDialog` draws it with CSS and `cropSquare` with canvas; keep them equal.
 - Book lengths are inches. `slotBoxes` places tiles for both the screen and the
   PDF, so they match; change layout there only.
 
 ## Map
 
-- `src/lib/` — no JSX. `tiles`, `sets`, `book` are pure; `pdf` and `zip` are
+- `src/lib/` — no JSX. `tiles`, `sets`, `crop`, `book` are pure; `pdf` and `zip` are
   hand-written file writers; `photo` crops and stores the photo (IndexedDB).
 - `src/components/` — `Column` (virtualized), `PicksPanel`, `Builder`,
-  `BookView`, `controls` (sidebar fields).
+  `BookView`, `CropDialog`, `controls` (sidebar fields).
 - `src/App.jsx` — state and the sidebar for the three views.
 
 ## Conventions

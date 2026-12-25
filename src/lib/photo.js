@@ -1,3 +1,5 @@
+import { cropSide } from "@/lib/crop";
+
 // The photo: cropping it to a square, and remembering it between visits.
 
 const MAX_SIDE = 3000;
@@ -36,25 +38,21 @@ function squareCanvas(side) {
   return [canvas, ctx];
 }
 
-// Crop to a square. `position` slides the crop along the longer side, 0 to 1.
-// Draws with only a destination box, which also rasterizes SVGs sharply.
-export async function cropSquare(img, position, isVector) {
-  const w = img.naturalWidth || 1;
-  const h = img.naturalHeight || 1;
-  const short = Math.min(w, h);
-  const side = isVector ? VECTOR_SIDE : Math.min(short, MAX_SIDE);
-  const k = side / short;
+// Cut the crop out as a square canvas, plus smaller copies for the screen
+export async function cropSquare({ img, w, h, isVector }, crop) {
+  const cut = cropSide({ w, h }, crop);
+  const side = isVector
+    ? VECTOR_SIDE
+    : Math.max(1, Math.min(Math.round(cut), MAX_SIDE));
+  const k = side / cut;
   const [canvas, ctx] = squareCanvas(side);
   // Clear parts become white, as they would on paper
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, side, side);
-  ctx.drawImage(
-    img,
-    (side - w * k) * position,
-    (side - h * k) * position,
-    w * k,
-    h * k
-  );
+  ctx.translate(side / 2, side / 2);
+  ctx.rotate((crop.angle * Math.PI) / 180);
+  // Only a destination box, which also rasterizes SVGs sharply
+  ctx.drawImage(img, -crop.x * w * k, -crop.y * h * k, w * k, h * k);
 
   const urls = {};
   for (const [name, target] of Object.entries(SCREEN_SIDES)) {
@@ -63,7 +61,7 @@ export async function cropSquare(img, position, isVector) {
     screenCtx.drawImage(canvas, 0, 0, screenSide, screenSide);
     urls[name] = URL.createObjectURL(await toBlob(screen, "image/jpeg", 0.9));
   }
-  return { canvas, urls, isSquare: w === h };
+  return { canvas, urls };
 }
 
 export function releaseSquare({ urls }) {

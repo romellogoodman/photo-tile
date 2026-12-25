@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { FULL_CROP, clampCrop, isCrop } from "@/lib/crop";
 import {
   cropSquare,
   loadImage,
@@ -6,6 +7,7 @@ import {
   releaseSquare,
   rememberPhoto,
 } from "@/lib/photo";
+import { useSetting } from "@/lib/useSetting";
 
 // A quarter circle in one corner, so each orientation reads differently
 const SAMPLE = new File(
@@ -23,33 +25,44 @@ const SAMPLE = new File(
 // `square.canvas` at full size for exports.
 export function usePhoto(onError) {
   const [photo, setPhoto] = useState(null);
-  const [position, setPosition] = useState(0.5);
+  const [crop, setCrop] = useSetting("crop", FULL_CROP, isCrop);
   const [square, setSquare] = useState(null);
   const latest = useRef(0);
 
-  async function open(file) {
+  async function open(file, startCrop = FULL_CROP) {
     const turn = ++latest.current;
     const url = URL.createObjectURL(file);
     try {
       const img = await loadImage(url);
-      if (turn !== latest.current) return false;
-      setPosition(0.5);
-      setPhoto({ file, img, isSample: file === SAMPLE });
+      if (turn !== latest.current) {
+        URL.revokeObjectURL(url);
+        return false;
+      }
+      const next = {
+        file,
+        img,
+        url,
+        w: img.naturalWidth || 1,
+        h: img.naturalHeight || 1,
+        isVector: file.type === "image/svg+xml",
+        isSample: file === SAMPLE,
+      };
+      setPhoto(next);
+      setCrop(clampCrop(next, startCrop));
       return true;
     } catch {
+      URL.revokeObjectURL(url);
       onError(
         `${file.name} couldn't be opened. Try a JPG or PNG; most browsers can't read HEIC.`
       );
       return false;
-    } finally {
-      URL.revokeObjectURL(url);
     }
   }
 
   useEffect(() => {
     recallPhoto().then(async (file) => {
       if (latest.current > 0) return;
-      if (!file || !(await open(file))) open(SAMPLE);
+      if (!file || !(await open(file, crop))) open(SAMPLE);
     });
     // Only on the first load
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -58,7 +71,7 @@ export function usePhoto(onError) {
   useEffect(() => {
     if (!photo) return;
     let isStale = false;
-    cropSquare(photo.img, position, photo.file.type === "image/svg+xml").then(
+    cropSquare(photo, crop).then(
       (next) => {
         if (isStale) releaseSquare(next);
         else setSquare(next);
@@ -68,7 +81,7 @@ export function usePhoto(onError) {
     return () => {
       isStale = true;
     };
-  }, [photo, position, onError]);
+  }, [photo, crop, onError]);
 
   useEffect(() => {
     if (!square) return;
@@ -76,11 +89,12 @@ export function usePhoto(onError) {
   }, [square]);
 
   return {
+    current: photo,
     name: photo?.file.name,
     isSample: photo?.isSample ?? true,
     square,
-    position,
-    setPosition,
+    crop,
+    setCrop,
     choose: async (file) => {
       if (await open(file)) rememberPhoto(file);
     },

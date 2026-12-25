@@ -397,6 +397,123 @@ ol {
   }
 }
 
+.photo-actions {
+  display: flex;
+  gap: var(--gutter);
+  margin-top: 4px;
+}
+
+/* Crop editor: the square stays put and the photo moves under it */
+.crop {
+  width: min(1200px, 94vw);
+  max-width: none;
+  height: min(860px, 92vh);
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--ohmg-black);
+  background: var(--ohmg-white);
+  color: inherit;
+
+  &[open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 256px;
+  }
+
+  &::backdrop {
+    background: rgb(27 27 27 / 50%);
+  }
+
+  &__stage {
+    position: relative;
+    overflow: hidden;
+    background: var(--ohmg-black);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+
+    &--dragging {
+      cursor: grabbing;
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  &__photo {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    max-width: none;
+    pointer-events: none;
+  }
+
+  // Dims everything outside the square, with thirds drawn inside it
+  &__frame {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    background:
+      linear-gradient(90deg, rgb(255 255 255 / 45%) 1px, transparent 1px) -1px
+        0 / calc(100% / 3) 100%,
+      linear-gradient(rgb(255 255 255 / 45%) 1px, transparent 1px) 0 -1px / 100%
+        calc(100% / 3);
+    box-shadow: 0 0 0 9999px rgb(27 27 27 / 65%);
+    outline: 1px solid var(--ohmg-white);
+    pointer-events: none;
+  }
+
+  &__side {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: var(--gutter) 24px;
+    border-left: 1px solid var(--ohmg-rule);
+    overflow-y: auto;
+  }
+
+  &__title {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  &__controls {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  &__previews {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  &__preview {
+    display: grid;
+    width: 208px;
+    aspect-ratio: 1;
+    overflow: hidden;
+  }
+
+  &__preview-cell {
+    position: relative;
+    overflow: hidden;
+  }
+
+  &__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: auto;
+
+    .sidebar__button--primary {
+      grid-column: span 2;
+    }
+  }
+}
+
 .brush {
   display: grid;
   grid-template-columns: 56px 1fr;
